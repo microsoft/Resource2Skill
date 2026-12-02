@@ -5,6 +5,10 @@
 [![Code](https://img.shields.io/badge/Code-GitHub-green)](https://github.com/microsoft/Resource2Skill)
 [![Dataset](https://img.shields.io/badge/Dataset-Hugging%20Face-yellow)](https://huggingface.co/datasets/microsoft/RESOURCE2SKILL)
 
+<!-- agentopt-series-line:start -->
+> 🧭 **Resource2Skill is part of the AgentOpt series**, which covers each part of an agent system: [SkillLens](https://microsoft.github.io/SkillLens/) · [SkillOpt](https://microsoft.github.io/SkillOpt/) · **Resource2Skill** · [EnvOpt](https://microsoft.github.io/EnvOpt/) · [EvalOpt](https://microsoft.github.io/EvalOpt/) · [Freehand](https://microsoft.github.io/FreeHand/). See [AgentOpt series](#-agentopt-series).
+<!-- agentopt-series-line:end -->
+
 <p align="center">
   <a href="https://www.credly.com/badges/0d80e26a-55ac-4877-ac84-b300b035f39c/public_url" title="Microsoft Global Hackathon 2026 Award Winner">
     <img src="https://images.credly.com/size/340x340/images/887fc783-850a-4d85-b806-cd6b5a996779/blob" alt="Microsoft Global Hackathon 2026 Award Winner" width="150">
@@ -122,6 +126,23 @@ The distilled skill libraries are released on Hugging Face:
 At runtime the agent reads from two roots in this repo: `skills_wiki/<domain>/`
 (structured wiki entries for browse/search/inspect) and `skills_library/<domain>/`
 (executable assets used by the domain MCP servers).
+
+<!-- agentopt-series:start -->
+## 🧭 AgentOpt Series
+
+Resource2Skill is part of the **AgentOpt** series from Microsoft Research. Each project tackles one part of an agent system: its skills, its training environments, the evaluator that judges it, or the harness it runs in. Projects are listed by release date.
+
+| Project | What it does | Paper | Code | Project page |
+|---|---|---|---|---|
+| SkillLens | Studies what makes model-generated skills useful, from experience to extraction to use | [arXiv](https://arxiv.org/abs/2605.23899) | [Code](https://github.com/microsoft/SkillLens) | [Project page](https://microsoft.github.io/SkillLens/) |
+| SkillOpt | Trains reusable natural-language skills for frozen agents | [arXiv](https://arxiv.org/abs/2605.23904) | [Code](https://github.com/microsoft/SkillOpt) | [Project page](https://microsoft.github.io/SkillOpt/) |
+| **Resource2Skill** (this repo) | Distills human tutorials and resources into executable agent skills | [arXiv](https://arxiv.org/abs/2606.29538) | [Code](https://github.com/microsoft/Resource2Skill) | [Project page](https://microsoft.github.io/Resource2Skill/) |
+| EnvOpt | Builds the training environments an agent needs | [arXiv](https://arxiv.org/abs/2611.41901) | [Code](https://github.com/microsoft/EnvOpt) | [Project page](https://microsoft.github.io/EnvOpt/) |
+| EvalOpt | Evolves evaluators for open-ended tasks from human feedback | [arXiv](https://arxiv.org/abs/2612.02431) | [Code](https://github.com/microsoft/EvalOpt) | [Project page](https://microsoft.github.io/EvalOpt/) |
+| Freehand | An agent harness that leaves the decisions to the model | [arXiv](https://arxiv.org/abs/2612.02442) | [Code](https://github.com/microsoft/FreeHand) | [Project page](https://microsoft.github.io/FreeHand/) |
+
+More AgentOpt projects are on the way.
+<!-- agentopt-series:end -->
 
 ## Citation
 
