@@ -76,6 +76,143 @@ _REASONING_EFFORT_MAP = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Provider selection: Azure OpenAI (default) or OpenRouter
+# ---------------------------------------------------------------------------
+
+_OPENROUTER_DEFAULT_BASE = "https://openrouter.ai/api/v1"
+
+# Short repo model keys -> OpenRouter model ids, used only when the requested
+# model has no "/" and OPENROUTER_MODEL is unset.
+_OPENROUTER_MODEL_ALIASES = {
+    "gpt-5.4": "openai/gpt-5.4",
+    "gpt-5.5": "openai/gpt-5.5",
+    "gpt-4o": "openai/gpt-4o",
+    "o3": "openai/o3",
+}
+
+
+def _use_openrouter() -> bool:
+    """Route chat/completions through OpenRouter when configured.
+
+    OpenRouter wins when ``OPENROUTER_API_KEY`` is set and Azure is not
+    configured (no ``AZURE_OPENAI_ENDPOINT``). Force either provider with
+    ``VWS_LLM_PROVIDER=openrouter`` or ``VWS_LLM_PROVIDER=azure``.
+    """
+    forced = os.environ.get("VWS_LLM_PROVIDER", "").strip().lower()
+    if forced in ("openrouter", "azure"):
+        return forced == "openrouter"
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        if not os.environ.get("AZURE_OPENAI_ENDPOINT", "").strip():
+            return True
+    return False
+
+
+def _openrouter_base() -> str:
+    base = os.environ.get("OPENROUTER_BASE_URL", _OPENROUTER_DEFAULT_BASE).strip()
+    return base.rstrip("/")
+
+
+def _openrouter_model(model: str) -> str:
+    """Map a requested model key to a concrete OpenRouter model id.
+
+    Precedence: ``OPENROUTER_MODEL`` env override, then a model id containing
+    "/", then the short-key alias map, else the name unchanged.
+    """
+    override = os.environ.get("OPENROUTER_MODEL", "").strip()
+    if override:
+        return override
+    if "/" in model:
+        return model
+    return _OPENROUTER_MODEL_ALIASES.get(model.lower().strip(), model)
+
+
+def _openrouter_headers() -> dict:
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        raise ValueError(
+            "OPENROUTER_API_KEY not set. Set it in the environment or .env."
+        )
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+    referer = os.environ.get("OPENROUTER_HTTP_REFERER", "").strip()
+    title = os.environ.get("OPENROUTER_X_TITLE", "").strip()
+    if referer:
+        headers["HTTP-Referer"] = referer
+    if title:
+        headers["X-Title"] = title
+    return headers
+
+
+def _call_openrouter(
+    messages: list[dict],
+    *,
+    model: str,
+    tools: list[dict] | None = None,
+    reasoning_effort: str = "medium",
+    max_completion_tokens: int = 4096,
+    timeout: int = 120,
+    max_retries: int = 5,
+    retry_delay: float = 10.0,
+    tool_choice: str | dict | None = None,
+) -> dict:
+    """Call an OpenRouter model via the OpenAI-compatible chat/completions API.
+
+    Returns a chat/completions-style assistant message dict (may include
+    ``tool_calls``), matching ``call_azure_openai``'s contract.
+    """
+    url = f"{_openrouter_base()}/chat/completions"
+    model_id = _openrouter_model(model)
+    headers = _openrouter_headers()
+
+    payload: dict[str, Any] = {
+        "model": model_id,
+        "messages": messages,
+        "max_tokens": max_completion_tokens,
+    }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = tool_choice or "auto"
+        payload["parallel_tool_calls"] = False
+    if reasoning_effort and reasoning_effort != "none":
+        payload["reasoning"] = {"effort": reasoning_effort}
+
+    last_error = ""
+    for attempt in range(1, max_retries + 1):
+        try:
+            log.debug("OpenRouter call attempt %d/%d → %s", attempt, max_retries, model_id)
+            resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
+
+            if resp.status_code == 200:
+                data = resp.json()
+                if "error" in data and not data.get("choices"):
+                    raise LLMError(f"OpenRouter error: {str(data['error'])[:500]}")
+                msg = data["choices"][0]["message"]
+                log.debug("OpenRouter response: content=%s, tool_calls=%s",
+                          bool(msg.get("content")), len(msg.get("tool_calls") or []))
+                return msg
+
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last_error = f"HTTP {resp.status_code}: {resp.text[:300]}"
+                log.warning("OpenRouter %d (attempt %d/%d), retrying in %.0fs...",
+                            resp.status_code, attempt, max_retries, retry_delay)
+                time.sleep(retry_delay)
+                continue
+
+            raise LLMError(f"OpenRouter HTTP {resp.status_code}: {resp.text[:500]}")
+
+        except requests.exceptions.Timeout:
+            last_error = f"Timeout after {timeout}s"
+            log.warning("OpenRouter timeout (attempt %d/%d)", attempt, max_retries)
+            time.sleep(retry_delay / 2)
+        except requests.exceptions.ConnectionError as e:
+            last_error = str(e)
+            log.warning("OpenRouter connection error (attempt %d/%d): %s",
+                        attempt, max_retries, last_error[:200])
+            time.sleep(retry_delay)
+
+    raise LLMError(f"OpenRouter exhausted {max_retries} retries. Last error: {last_error}")
+
+
 def _model_env_suffix(model: str) -> str:
     """Map "gpt-5.5" -> "55", "gpt-5.4-pro" -> "54PRO" for per-model env vars."""
     key = model.lower().strip()
@@ -439,6 +576,19 @@ def call_azure_openai(
     Raises:
         LLMError: If all retries are exhausted.
     """
+    if _use_openrouter():
+        return _call_openrouter(
+            messages,
+            model=model,
+            tools=tools,
+            reasoning_effort=reasoning_effort or "medium",
+            max_completion_tokens=max_completion_tokens,
+            timeout=timeout,
+            max_retries=max_retries,
+            retry_delay=retry_delay,
+            tool_choice=tool_choice,
+        )
+
     model_key = model.lower().strip()
 
     # Dispatch to Responses API for models that need it. gpt-5.5 goes here so
