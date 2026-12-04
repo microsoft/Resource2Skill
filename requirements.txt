@@ -39,6 +39,16 @@ mido
 # --- Web (also run once: `python -m playwright install chromium`) ---
 playwright
 
+# --- Distillation pipeline (resource -> skill) ---
+# The distiller/connectors/classifier use `google-genai`. When OpenRouter is the
+# configured provider (VWS_LLM_PROVIDER=openrouter) `core/gemini_gateway.py`
+# serves those calls through OpenRouter, so `google-genai` is only needed for
+# the legacy Gemini path. Embeddings have no OpenRouter equivalent and are built
+# locally, and YouTube sourcing needs yt-dlp (frame extraction also needs ffmpeg
+# on PATH).
+fastembed            # local embeddings for skill retrieval (offline)
+yt-dlp               # YouTube search + frame extraction for collection
+
 # --- Blender: REQUIRES Python 3.11 (no bpy wheel for 3.10) ---
 # Install separately in a Python 3.11 environment:
 #     pip install -r requirements.txt

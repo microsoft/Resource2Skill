@@ -43,7 +43,7 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["youtube", "github", "article", "docs", "manual", "distilled", "static_artifact"]
+          "enum": ["youtube", "github", "article", "docs", "manual", "distilled", "static_artifact", "internal"]
         },
         "url": {"type": ["string", "null"]},
         "channel": {"type": ["string", "null"]},
