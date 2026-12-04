@@ -30,6 +30,15 @@ sys.path.insert(0, str(_PROJECT_ROOT))
 from dotenv import load_dotenv
 load_dotenv(_PROJECT_ROOT / ".env")
 
+# When OpenRouter is the configured provider, serve the distillation pipeline's
+# google.genai calls through OpenRouter too, so resource->skill creation and the
+# agent/chat loop share one gateway. No-op for Azure/Gemini configurations.
+try:
+    from core.gemini_gateway import install as _install_gateway
+    _install_gateway()
+except Exception as _gw_err:  # pragma: no cover - never block startup
+    print(f"warning: gemini gateway install failed: {_gw_err}", file=sys.stderr)
+
 from core import load_domain, get_distiller_prompt, get_library_dir, list_domains, validate_domain
 from core.analyzer import DEFAULT_MODEL
 
