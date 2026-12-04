@@ -41,6 +41,14 @@ log = logging.getLogger("excel-mcp")
 
 mcp = FastMCP("excel-agent")
 
+# Windows: eagerly load the openpyxl/numpy C extensions on the startup (main)
+# thread, before the MCP event loop is running. Importing them lazily from
+# inside a tool call deadlocks in numpy's _multiarray_umath DLL init on Windows.
+try:
+    engine._ox()  # noqa: SLF001  (best-effort native warmup)
+except Exception:  # pragma: no cover
+    log.debug("openpyxl warmup failed", exc_info=True)
+
 _skills_dir: Path | None = None
 _demo_root: Path | None = None
 _index_cache: dict | None = None
