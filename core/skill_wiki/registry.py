@@ -22,7 +22,10 @@ boundary (the public API rejects collisions before WAL append).
 from __future__ import annotations
 
 import errno
-import fcntl
+try:
+    import fcntl  # POSIX advisory locks.
+except ImportError:  # Windows: no fcntl; fall back to lockless (see _file_lock).
+    fcntl = None  # type: ignore[assignment]
 import json
 import os
 import re
@@ -113,16 +116,18 @@ def _file_lock(path: Path) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
         lock_state.depth[key] = 1
         try:
             yield
         finally:
             lock_state.depth[key] = 0
-            try:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            except OSError:
-                pass
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
     finally:
         os.close(fd)
 

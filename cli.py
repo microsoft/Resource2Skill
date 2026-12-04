@@ -22,6 +22,15 @@ import logging
 import sys
 from pathlib import Path
 
+# Windows: the default console/file encoding (cp1252) cannot encode the Unicode
+# glyphs that appear in tool-call logs and summaries; reconfigure stdio to UTF-8
+# with replacement so logging never crashes a run.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 # Ensure project root is on path.
 _PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(_PROJECT_ROOT))

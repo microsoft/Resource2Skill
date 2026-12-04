@@ -61,6 +61,15 @@ def _get_engine():
     return _engine
 
 
+# Windows: eagerly import the domain engine on the startup (main) thread,
+# before the MCP event loop runs. Importing heavy native modules lazily from
+# inside a tool call can deadlock in C-extension init on Windows.
+try:
+    _get_engine()
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("web_engine warmup failed", exc_info=True)
+
+
 # ---------------------------------------------------------------------------
 # Global state
 # ---------------------------------------------------------------------------

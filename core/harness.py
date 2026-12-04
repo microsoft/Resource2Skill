@@ -510,12 +510,14 @@ def _score_audio_skill(code: str, skill_id: str, lib_dir: Path) -> bytes | None:
         wav_path = os.path.join(tmpdir, "test.wav")
         pm.write(midi_path)
 
-        sf_path = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+        sf_path = os.environ.get("VWS_REAPER_SOUNDFONT", "").strip()
+        if not (sf_path and os.path.exists(sf_path)):
+            sf_path = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
         if not os.path.exists(sf_path):
             sf_path = "/usr/share/sounds/sf2/default-GM.sf2"
 
         subprocess.run(
-            ["fluidsynth", "-ni", sf_path, midi_path, "-F", wav_path, "-r", "44100", "-g", "0.5"],
+            ["fluidsynth", "-ni", "-F", wav_path, "-r", "44100", "-g", "0.5", sf_path, midi_path],
             capture_output=True, timeout=30,
         )
 
