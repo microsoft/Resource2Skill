@@ -177,6 +177,18 @@ def _get_engine():
 
 _engine = None
 
+# Windows: eagerly load pretty_midi (native C extension) on the startup (main)
+# thread, before the MCP event loop runs. Importing it lazily inside a tool call
+# can deadlock in C-extension init on Windows.
+try:
+    _get_engine()
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("reaper_engine warmup failed", exc_info=True)
+try:
+    import pretty_midi  # noqa: F401
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("pretty_midi warmup failed", exc_info=True)
+
 # ---------------------------------------------------------------------------
 # Global state
 # ---------------------------------------------------------------------------

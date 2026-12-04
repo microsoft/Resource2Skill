@@ -88,6 +88,22 @@ def _get_pptmaster_r2s_policy():
     return _pptmaster_r2s_policy_mod
 
 
+# Windows: eagerly load python-pptx / lxml / PIL on the startup (main) thread,
+# before the MCP event loop runs. Importing them lazily from inside a tool call
+# can deadlock in C-extension init on Windows.
+try:
+    _get_engine()
+    _get_pptx()
+    _get_pptmaster()
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("ppt native warmup failed", exc_info=True)
+try:
+    from lxml import etree  # noqa: F401
+    import PIL  # noqa: F401
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("lxml/PIL warmup failed", exc_info=True)
+
+
 # ---------------------------------------------------------------------------
 # Global state
 # ---------------------------------------------------------------------------

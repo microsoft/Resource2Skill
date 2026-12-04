@@ -84,6 +84,24 @@ def _get_engine():
     return _engine
 
 
+# Windows: eagerly load the heavy native extensions (bpy, numpy, PIL) on the
+# startup (main) thread, before the MCP event loop runs. Importing them lazily
+# from inside a tool call can deadlock in C-extension init on Windows.
+try:
+    _get_engine()
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("blender_engine warmup failed", exc_info=True)
+try:
+    _get_bpy()
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("bpy warmup failed", exc_info=True)
+try:
+    import numpy  # noqa: F401
+    from PIL import Image  # noqa: F401
+except Exception:  # pragma: no cover - best-effort warmup
+    log.debug("PIL/numpy warmup failed", exc_info=True)
+
+
 @contextlib.contextmanager
 def _suppress_render_output():
     """Silence Blender C/Python render output while preserving MCP stdio."""
