@@ -185,7 +185,10 @@ _skills_dir: Path | None = None
 _skill_index: list[dict] | None = None
 _skill_metadata: dict | None = None
 _demo_dir: Path = _PROJECT_ROOT / "demo" / "reaper"
-_soundfont_path: str = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+_soundfont_path: str = (
+    os.environ.get("VWS_REAPER_SOUNDFONT", "").strip()
+    or "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+)
 _skill_groundings: list[dict] = []
 
 
@@ -980,11 +983,11 @@ Returns:
         cmd = [
             "fluidsynth",
             "-ni",           # no interactive, no MIDI input
-            sf_path,
-            midi_path,
             "-F", wav_path,  # output file
             "-r", str(sample_rate),
             "-g", "0.5",     # gain (avoid clipping)
+            sf_path,
+            midi_path,
         ]
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=60,
