@@ -1,0 +1,85 @@
+name: agents
+display_name: "Agent Skills (SKILL.md, tool use, agent workflows)"
+skill_selection: browse
+
+# Write distilled skills into skills_wiki/agents/ (the creation pipeline the
+# resource->skill collector uses). This domain has no MCP server: it exists to
+# capture know-how about *building and running agents* (SKILL.md authoring, tool
+# use, context management, workflows), which none of the five execution domains
+# cover. It is therefore a legacy domain (no execution_mode) and cannot be run
+# through `cli.py agent`.
+library_backend: wiki
+
+persona: "You are an expert on agent engineering: authoring reusable agent skills (SKILL.md and similar), tool/function calling, context and memory management, multi-step workflows, and evaluating agent behaviour."
+
+# Category keywords drive the optional classifier; keep them specific.
+categories:
+  skill_authoring:
+    - skill.md
+    - skill file
+    - skill authoring
+    - write a skill
+    - frontmatter
+    - progressive disclosure
+    - know-how
+    - reusable skill
+    - skill library
+  tool_use:
+    - tool
+    - tools
+    - function calling
+    - tool schema
+    - tool result
+    - mcp
+    - api call
+    - invoke
+    - parameters
+  context_management:
+    - context window
+    - context management
+    - memory
+    - retrieval
+    - rag
+    - compaction
+    - summarization
+    - token budget
+  workflow:
+    - workflow
+    - pipeline
+    - orchestration
+    - multi-step
+    - plan
+    - subagent
+    - loop
+    - handoff
+  prompting:
+    - prompt
+    - system prompt
+    - instruction
+    - persona
+    - few-shot
+    - chain of thought
+    - reasoning
+  evaluation:
+    - eval
+    - evaluation
+    - benchmark
+    - test
+    - guardrail
+    - verification
+    - scoring
+    - regression
+
+# Queries used by `cli.py collect` to find videos for this domain.
+query_pool:
+  - "how to write agent skills"
+  - "SKILL.md agent skills tutorial"
+  - "agent skills explained"
+  - "claude code skills"
+  - "agent tool use tutorial"
+  - "agentic workflow tutorial"
+  - "system prompt engineering agents"
+  - "agent context management"
+
+# Files required by the domain loader / agent harness.
+agent_prompt_file: agent_prompt.md
