@@ -351,10 +351,15 @@ def _build_server_params(StdioServerParameters, mcp_cfg: dict[str, Any]):
         base_env = {}
     cred_keys = (
         "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
-        "AZURE_CONFIG_DIR",
+        "AZURE_CONFIG_DIR", "VWS_LLM_PROVIDER",
     )
     for k, v in _os.environ.items():
-        if k.startswith("AZURE_OPENAI_") or k.startswith("VWS_REAPER_") or k in cred_keys:
+        if (
+            k.startswith("AZURE_OPENAI_")
+            or k.startswith("VWS_REAPER_")
+            or k.startswith("OPENROUTER_")
+            or k in cred_keys
+        ):
             if v:
                 base_env[k] = v
     if resolved_env is None:
