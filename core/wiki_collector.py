@@ -20,7 +20,9 @@ calls when ``library_backend: wiki`` is set.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -32,6 +34,8 @@ from core.skill_wiki.budget import BudgetExceeded, BudgetTracker, load_budget_ca
 from core.skill_wiki.registry import WikiRegistry, _utc_now
 from core.skill_wiki.wash import wash_legacy_skill, write_wash_report, WashStats
 from core.sources import CandidateSkill, SourceConnector
+
+log = logging.getLogger("wiki_collector")
 
 
 @dataclass
@@ -90,6 +94,130 @@ def parse_source_mix(mix_string: str) -> dict[str, int]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Candidate enrichment (deterministic) + rerun dedupe
+# ---------------------------------------------------------------------------
+
+_STOPWORDS = {
+    "the", "a", "an", "and", "or", "of", "to", "for", "in", "on", "with", "is",
+    "are", "be", "this", "that", "it", "as", "by", "from", "at", "how", "what",
+    "your", "you", "we", "can", "will", "using", "use", "into", "not", "but",
+    "so", "they", "their", "them", "its", "then", "than", "when", "which",
+}
+
+_APPLICABILITY_LABEL = re.compile(
+    r"(rationale|why it matters|why use this skill|why use it|applicability|"
+    r"when to apply|when to use|use when)",
+    re.IGNORECASE,
+)
+
+
+def _clean_inline(text: str) -> str:
+    """Strip Markdown marks, bullets and video timestamps from a line."""
+    text = re.sub(r"\(\d{1,2}:\d{2}(?::\d{2})?\)", "", text or "")
+    text = re.sub(r"[*`>#]+", "", text)
+    text = re.sub(r"^\s*[-\u2022]\s*", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _extract_applicability(text: str | None) -> str:
+    """Best-effort 1-2 sentence applicability from a distiller overview.
+
+    Domain distiller prompts vary, so this looks for the common rationale /
+    'when to apply' labels first and falls back to the first substantial
+    sentence. Returns "" when nothing suitable is found.
+    """
+    if not text:
+        return ""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if _APPLICABILITY_LABEL.search(line):
+            m = re.search(r"[:\-]\s*(.+)$", line)
+            if m:
+                cand = _clean_inline(m.group(1))
+                if len(cand) >= 40:
+                    return cand[:400]
+            for j in range(i + 1, min(i + 4, len(lines))):
+                nxt = _clean_inline(lines[j])
+                if len(nxt) >= 30:
+                    return nxt[:400]
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith(">"):
+            continue
+        cand = _clean_inline(stripped)
+        if len(cand) >= 60:
+            return cand[:400]
+    return ""
+
+
+def _derive_tags_and_category(text: str | None, config: dict) -> tuple[list[str], list[str]]:
+    """Return (tags, category_path) derived from the domain taxonomy.
+
+    Tags are the domain's category keywords that occur in the text (falling
+    back to salient tokens); category_path is the best-matching category. This
+    keeps BM25 discovery working without an extra model call.
+    """
+    low = (text or "").lower()
+    kw_map = config.get("category_keywords") or {}
+    tags: list[str] = []
+    cat_hits: dict[str, int] = {}
+    for cat, keywords in kw_map.items():
+        hits = 0
+        for kw in keywords:
+            k = str(kw).lower().strip()
+            if k and k in low:
+                hits += 1
+                if k not in tags and len(tags) < 8:
+                    tags.append(k)
+        if hits:
+            cat_hits[cat] = hits
+    category = [max(cat_hits, key=cat_hits.get)] if cat_hits else []
+    if len(tags) < 6:
+        for tok in re.findall(r"[a-z][a-z0-9]{3,}", low):
+            if tok not in _STOPWORDS and tok not in tags:
+                tags.append(tok)
+            if len(tags) >= 6:
+                break
+    return tags[:6], category
+
+
+def _enrich_candidate(cand: CandidateSkill, config: dict) -> None:
+    """Fill missing applicability / tags / category_path on a candidate.
+
+    Non-destructive: values already set by a connector (or, when enabled, the
+    model enrichment pass) are kept. Without this, collected entries carry
+    empty metadata and are invisible to BM25 discovery, which reads only
+    name + applicability + tags.
+    """
+    text = " ".join(filter(None, [cand.skill_name, cand.text_overview]))
+    if not cand.applicability:
+        cand.applicability = _extract_applicability(cand.text_overview)
+    need_tags = not cand.tags
+    need_cat = not (cand.extras or {}).get("category_path")
+    if need_tags or need_cat:
+        tags, category = _derive_tags_and_category(text, config)
+        if need_tags and tags:
+            cand.tags = tags
+        if need_cat and category:
+            cand.extras = {**(cand.extras or {}), "category_path": category}
+
+
+def _existing_skill_id_by_url(registry: WikiRegistry, url: str | None) -> str | None:
+    """Return the skill_id already registered for ``url`` (rerun dedupe).
+
+    Re-collecting the same resource otherwise inserts a new entry every time,
+    because the skill_id is derived from the (non-deterministic) model-named
+    skill name while the URL is stable.
+    """
+    if not url:
+        return None
+    for entry in registry.list_entries():
+        if (entry.get("source") or {}).get("url") == url:
+            return entry.get("skill_id")
+    return None
+
+
 def run_connector_cycle(
     *,
     domain: str,
@@ -111,6 +239,11 @@ def run_connector_cycle(
       5. Returns a structured ``CycleReport``.
     """
     extras = extras or {}
+    try:
+        from core import load_domain
+        domain_config = load_domain(domain)
+    except Exception:  # noqa: BLE001 - unknown domains just skip taxonomy enrichment
+        domain_config = {}
     cap = load_budget_caps()
     wiki_root = project_root / "skills_wiki" / domain
     registry = WikiRegistry(root=wiki_root, domain=domain)
@@ -255,6 +388,15 @@ def run_connector_cycle(
             report.quarantined += 1
             tracker.mark_completed(cand.skill_id)
             continue
+
+        # Dedupe reruns by source URL and fill metadata so the entry is
+        # discoverable by BM25 (name + applicability + tags).
+        existing_id = _existing_skill_id_by_url(registry, cand.source_url)
+        if existing_id and existing_id != cand.skill_id:
+            log.info("collect: reusing skill_id %s for source %s", existing_id, cand.source_url)
+            cand.skill_id = existing_id
+        _enrich_candidate(cand, domain_config)
+
         try:
             outcome = _wash_candidate(cand, registry=registry, budget_tracker=tracker)
         except BudgetExceeded as exc:

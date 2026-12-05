@@ -203,6 +203,53 @@ def cmd_retrieve(args):
                   f"score={r.get('score', 0):.4f}")
 
 
+def cmd_search(args):
+    """Search a wiki-backed domain's skills with BM25.
+
+    ``retrieve`` targets the legacy ``skills_library`` index shape
+    (``skills`` / ``detail_path``); wiki-backed domains keep a different
+    registry (``entries``), so they need this path.
+    """
+    from core import load_domain, get_library_dir
+    from core.skill_wiki.bm25 import bm25_pool
+
+    config = load_domain(args.domain)
+    backend = str(config.get("library_backend", "legacy")).lower()
+    if backend != "wiki":
+        print(f"Domain '{args.domain}' is not wiki-backed; use `retrieve` instead.")
+        sys.exit(1)
+
+    index_path = get_library_dir(args.domain) / "index.json"
+    if not index_path.exists():
+        print(f"No wiki index at {index_path}")
+        sys.exit(1)
+    data = json.loads(index_path.read_text(encoding="utf-8"))
+    entries = data.get("entries", [])
+    if not entries:
+        print(f"No skills indexed for domain '{args.domain}'.")
+        return
+
+    pool = bm25_pool(
+        entries,
+        args.query,
+        pool_size=max(args.top_k * 4, 20),
+        has_visual=lambda _sid: False,
+        summary_view=lambda e: e,
+        tier=args.tier,
+    )
+    results = pool[: args.top_k]
+    print(f"\n=== {len(results)} result(s) for: {args.query!r} (domain={args.domain}) ===\n")
+    for i, e in enumerate(results, 1):
+        print(f"  {i:2d}. {e.get('skill_name', e.get('skill_id'))}")
+        applicability = e.get("applicability") or ""
+        if applicability:
+            print(f"      {applicability[:140]}")
+        tags = e.get("tags") or []
+        if tags:
+            print(f"      tags: {', '.join(str(t) for t in tags)}")
+        print(f"      id: {e.get('skill_id')}")
+
+
 def cmd_plan(args):
     """Plan a task."""
     from core.task_planner import plan_task
@@ -715,6 +762,13 @@ def main():
     p.add_argument("--select", type=int, default=0)
     p.add_argument("--api-key", default=None)
 
+    # search (wiki-backed domains)
+    p = sub.add_parser("search", help="Search a wiki-backed domain's skills (BM25)")
+    p.add_argument("--domain", required=True)
+    p.add_argument("--query", required=True)
+    p.add_argument("--top-k", type=int, default=10)
+    p.add_argument("--tier", default=None, choices=["T1", "T2", "T3", "T4", "T5"])
+
     # plan
     p = sub.add_parser("plan", help="Plan a task")
     p.add_argument("--domain", required=True)
@@ -860,6 +914,8 @@ def main():
         cmd_build(args)
     elif args.command == "retrieve":
         cmd_retrieve(args)
+    elif args.command == "search":
+        cmd_search(args)
     elif args.command == "plan":
         cmd_plan(args)
     elif args.command == "execute":
